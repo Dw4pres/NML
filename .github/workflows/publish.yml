@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write # Required for npm trusted publishing (OIDC)
 
 jobs:
   publish:
@@ -25,7 +26,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24 # Node 24 bundles npm 11.x — trusted publishing needs npm >= 11.5.1
           registry-url: https://registry.npmjs.org
 
       - name: Install dependencies
@@ -39,6 +40,11 @@ jobs:
 
       - name: Publish new package versions
         env:
+          # Bootstrap fallback only: npm prefers OIDC trusted publishing when
+          # it is configured for the package, and uses this token otherwise.
+          # Token-based direct publishing is removed by npm in January 2027 —
+          # once all three packages have a trusted publisher configured,
+          # delete the NPM_TOKEN secret.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           publish_if_new() {
