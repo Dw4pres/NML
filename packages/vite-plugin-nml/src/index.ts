@@ -14,14 +14,17 @@
  */
 
 import type { Plugin, ViteDevServer } from "vite";
-import { readFile } from "fs/promises";
-import { resolve, relative, join } from "path";
+import { readFile, writeFile, mkdir } from "fs/promises";
+import { resolve, relative, join, dirname } from "path";
 import {
   buildAst,
   buildAstWithState,
+  buildStatsFile,
+  computeFileStats,
   generateHtml,
   NMLParserError,
   type ASTNode,
+  type FileStats,
 } from "@nml-lang/compiler-ts";
 
 export interface NmlPluginOptions {
@@ -34,6 +37,12 @@ export interface NmlPluginOptions {
   componentsFile?: string;
   /** Extra context variables available to all templates. Default: {} */
   globalContext?: Record<string, unknown>;
+  /**
+   * Emit nml-stats.json on `vite build`. `true` (default) writes it to
+   * <outDir>/nml-stats.json; a string writes to that path (resolved from the
+   * project root); `false` disables emission.
+   */
+  stats?: boolean | string;
 }
 
 // ---------------------------------------------------------------------------
@@ -303,9 +312,13 @@ export default function nmlPlugin(options: NmlPluginOptions = {}): Plugin {
   const {
     viewsDir = "views",
     globalContext = {},
+    stats = true,
   } = options;
 
   let root = process.cwd();
+  // Per-build record of every .nml module the plugin emitted (source + module size)
+  const modules = new Map<string, { source: string; moduleBytes: number }>();
+  const statsKey = (file: string): string => relative(root, file).split("\\").join("/");
 
   return {
     name: "vite-plugin-nml",
@@ -315,13 +328,19 @@ export default function nmlPlugin(options: NmlPluginOptions = {}): Plugin {
       root = config.root;
     },
 
+    buildStart() {
+      modules.clear();
+    },
+
     // Transform *.nml imports to ES modules
     async transform(code, id) {
       if (!id.endsWith(".nml")) return null;
 
       try {
+        const emitted = await nmlToEsm(code, id, globalContext);
+        if (stats !== false) modules.set(id, { source: code, moduleBytes: Buffer.byteLength(emitted, "utf-8") });
         return {
-          code: await nmlToEsm(code, id, globalContext),
+          code: emitted,
           map: null,
         };
       } catch (err) {
@@ -385,6 +404,7 @@ export default function nmlPlugin(options: NmlPluginOptions = {}): Plugin {
     async generateBundle() {
       const viewsPath = join(root, viewsDir);
       const files = await collectNmlFiles(viewsPath);
+      const rendered = new Map<string, { source: string; html: string }>();
 
       for (const filePath of files) {
         const src = await readFile(filePath, "utf-8").catch(() => null);
@@ -393,6 +413,7 @@ export default function nmlPlugin(options: NmlPluginOptions = {}): Plugin {
         try {
           const html = await renderWithState(src, globalContext, filePath);
           const rel = relative(viewsPath, filePath).replace(/\.nml$/, ".html");
+          rendered.set(filePath, { source: src, html });
 
           this.emitFile({
             type: "asset",
@@ -406,6 +427,26 @@ export default function nmlPlugin(options: NmlPluginOptions = {}): Plugin {
           }
           throw err;
         }
+      }
+
+      if (stats === false) return;
+
+      const entries: FileStats[] = [];
+      for (const id of new Set([...modules.keys(), ...rendered.keys()])) {
+        const mod = modules.get(id);
+        const view = rendered.get(id);
+        const fileStats = computeFileStats((view ?? mod)!.source, { path: statsKey(id), html: view?.html });
+        fileStats.moduleBytes = mod?.moduleBytes ?? 0;
+        entries.push(fileStats);
+      }
+      if (entries.length === 0) return;
+      const json = JSON.stringify(buildStatsFile(entries), null, 2) + "\n";
+      if (typeof stats === "string") {
+        const target = resolve(root, stats);
+        await mkdir(dirname(target), { recursive: true });
+        await writeFile(target, json, "utf-8");
+      } else {
+        this.emitFile({ type: "asset", fileName: "nml-stats.json", source: json });
       }
     },
   };

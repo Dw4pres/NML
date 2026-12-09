@@ -1,6 +1,6 @@
 {
   "name": "@nml-lang/vite-plugin",
-  "version": "2.2.5",
+  "version": "2.3.0",
   "description": "Vite plugin for NML — .nml → ES module transform with HMR and scoped styles",
   "type": "module",
   "main": "./dist/index.js",
@@ -35,7 +35,7 @@
     "vite": ">=4.0.0"
   },
   "dependencies": {
-    "@nml-lang/compiler-ts": "^2.2.3",
+    "@nml-lang/compiler-ts": "^2.3.0",
     "@nml-lang/state": "^2.2.0"
   },
   "devDependencies": {

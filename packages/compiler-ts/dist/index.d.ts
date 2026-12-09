@@ -29,6 +29,48 @@ export interface CompileOptions {
     /** Absolute path of the NML file being rendered — resolves relative @include paths. */
     basePath?: string;
 }
+export interface StatsCounts {
+    state: number;
+    actions: number;
+    each: number;
+    if: number;
+    includes: number;
+}
+export interface FileStats {
+    path: string;
+    sourceBytes: number;
+    sourceLines: number;
+    counts: StatsCounts;
+    seedBytes: number;
+    htmlBytes: number;
+    moduleBytes: number;
+    compileMs: number;
+}
+export interface StatsFile {
+    version: 1;
+    files: FileStats[];
+    totals: {
+        files: number;
+        sourceBytes: number;
+        sourceLines: number;
+        seedBytes: number;
+        htmlBytes: number;
+        moduleBytes: number;
+        counts: StatsCounts;
+    };
+}
+/**
+ * Compute one file's build stats from source. Parses once; counts come from
+ * the AST. `opts.html` is the already-rendered HTML (htmlBytes is 0 when
+ * omitted — no render happens here). moduleBytes is left 0 for the caller
+ * (the Vite plugin) to fill in.
+ */
+export declare function computeFileStats(source: string, opts?: {
+    path?: string;
+    html?: string;
+}): FileStats;
+/** Assemble the nml-stats.json document: files sorted by path, totals summed exactly. */
+export declare function buildStatsFile(files: FileStats[]): StatsFile;
 export declare const nmlCompiler: CompilerAdapter;
 export { buildAst, buildAstWithState, generateHtml, renderVariables, NMLParserError, findComponentRootNode, parseLineRaw, isTruthy, postProcessConditionalsPass };
 export type { RenderOptions };
