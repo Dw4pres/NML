@@ -190,7 +190,7 @@ export function getSyntaxRules(): string {
 # NML Syntax Reference
 
 ⚠️ **CRITICAL: NML does NOT use HTML angle brackets (\`< >\`). NEVER write \`<div>\`, \`</div>\`, etc.**
-NML is a strict, Pythonic, 4-space indentation-based markup language.
+NML is a Pythonic, indentation-based markup language. Within a file, indentation must use one consistent unit — 2 spaces, 4 spaces, or a tab; the first indented line sets the unit.
 Always call \`nml_lint\` after writing NML to verify it is valid before returning it.
 
 ---
@@ -207,7 +207,7 @@ html
 \`\`\`
 
 - \`doctype.html\` emits \`<!DOCTYPE html>\`
-- Indentation is **4 spaces** (no tabs). Child elements are indented under their parent.
+- Indentation is **one consistent unit per file** (2 spaces, 4 spaces, or a tab — the first indented line sets it). Child elements are indented under their parent.
 - There are **no closing tags**.
 
 ---
