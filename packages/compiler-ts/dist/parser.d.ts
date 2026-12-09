@@ -31,6 +31,16 @@ export type StateMap = Record<string, unknown>;
 export interface BuildAstResult {
     ast: ASTNode[];
     state: StateMap;
+    /** Non-fatal diagnostics (e.g. raw HTML where NML syntax is expected). */
+    warnings: NMLDiagnostic[];
+}
+/** A non-fatal compile diagnostic. Errors are thrown as NMLParserError instead. */
+export interface NMLDiagnostic {
+    severity: "warning";
+    /** Stable machine-readable code, e.g. "raw-html". */
+    code: string;
+    message: string;
+    loc: SourceLocation;
 }
 export declare class NMLParserError extends Error {
     loc: SourceLocation;

@@ -1,6 +1,6 @@
 {
   "name": "@nml-lang/vite-plugin",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Vite plugin for NML — .nml → ES module transform with HMR and scoped styles",
   "type": "module",
   "main": "./dist/index.js",
@@ -14,12 +14,16 @@
   },
   "files": [
     "dist",
-    "src"
+    "src",
+    "examples"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "pretest": "tsc -p ../compiler-ts/tsconfig.build.json && tsc -p ../state/tsconfig.build.json",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "prepack": "node ../../scripts/sync-examples.mjs vite-plugin-nml",
+    "postpack": "node ../../scripts/sync-examples.mjs --clean"
   },
   "repository": {
     "type": "git",
@@ -35,8 +39,8 @@
     "vite": ">=4.0.0"
   },
   "dependencies": {
-    "@nml-lang/compiler-ts": "^2.3.0",
-    "@nml-lang/state": "^2.2.0"
+    "@nml-lang/compiler-ts": "^2.4.0",
+    "@nml-lang/state": "^2.4.0"
   },
   "devDependencies": {
     "vite": "^5.0.0",

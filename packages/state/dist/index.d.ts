@@ -49,11 +49,24 @@ export declare class NmlStateError extends Error {
  * Anything else throws `NmlStateError`.
  */
 export declare function applyAction(state: State, action: string): State;
-export interface MountOptions {
-    /** View render function: full state in, HTML string out. */
+/** A view render function, or a compiled `.nml` module namespace (anything with a `render`). */
+export type RenderSource = ((ctx: State) => Promise<string>) | {
     render: (ctx: State) => Promise<string>;
-    /** Initial state — normally read from the SSR `script[data-nml-state]` payload. */
-    initial: State;
+};
+export interface MountOptions {
+    /**
+     * What to re-render with: a render function (full state in, HTML string
+     * out) or the compiled `.nml` module itself — `import * as view from
+     * "./views/index.nml"` then `render: view`. The vite-plugin build embeds
+     * every `@include`d partial in that module, so re-rendering never needs a
+     * filesystem or a `readFile` option in the browser.
+     */
+    render: RenderSource;
+    /**
+     * Initial state. Defaults to the SSR `script[data-nml-state]` payload in
+     * the document (or `{}` when there is none).
+     */
+    initial?: State;
     /**
      * Element the mount owns for fragment patching. Defaults to
      * `document.body`. Event delegation always listens on `document`, but only
@@ -61,6 +74,12 @@ export interface MountOptions {
      */
     root?: Element;
 }
+/**
+ * Read the SSR state payload (`<script type="application/json"
+ * data-nml-state>`) the compiler appends to pages that declare `@state`.
+ * Returns `{}` when absent or unparseable.
+ */
+export declare function readStatePayload(doc?: Document): State;
 export interface StateMount {
     /** Current state (a copy — mutating the return value does nothing). */
     getState(): State;

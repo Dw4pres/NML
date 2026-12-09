@@ -7,7 +7,7 @@
  * a WasmCompiler satisfying the same interface.
  */
 
-import { buildAst, buildAstWithState, renderVariables, NMLParserError, findComponentRootNode, parseLineRaw, isTruthy, postProcessConditionalsPass, type StateMap, type BuildAstResult } from "./parser.js";
+import { buildAst, buildAstWithState, renderVariables, NMLParserError, findComponentRootNode, parseLineRaw, isTruthy, postProcessConditionalsPass, type StateMap, type BuildAstResult, type NMLDiagnostic } from "./parser.js";
 import { generateHtml, type RenderOptions } from "./renderer.js";
 import type { ASTNode, ComponentMap, GlobalStyles } from "./parser.js";
 
@@ -39,6 +39,10 @@ export interface CompileOptions {
   readFile?: (path: string) => Promise<string>;
   /** Absolute path of the NML file being rendered — resolves relative @include paths. */
   basePath?: string;
+  /** Embedded includes table (resolved path → partial source); consulted before readFile. */
+  includes?: Record<string, string>;
+  /** Called once per non-fatal diagnostic (e.g. raw HTML where NML syntax is expected). */
+  onWarning?: (warning: NMLDiagnostic) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -57,9 +61,11 @@ class TSCompiler implements CompilerAdapter {
     const renderOpts: RenderOptions = {
       readFile: options.readFile,
       basePath: options.basePath,
+      includes: options.includes,
     };
 
-    const { ast, state } = buildAstWithState(input, { components, globalStyles });
+    const { ast, state, warnings } = buildAstWithState(input, { components, globalStyles });
+    if (options.onWarning) for (const w of warnings) options.onWarning(w);
     // Declared @state seeds the render context; explicit context passed to
     // render() wins on name collision (see docs/templating.md).
     const effectiveContext = seedStateContext(state, context);
@@ -135,6 +141,15 @@ function buildStatePayload(
   } catch {
     return escape(JSON.stringify(state));
   }
+}
+
+/**
+ * Lint path: parse `source` and return its non-fatal diagnostics. Hard errors
+ * (bad indentation, single-brace interpolation, …) are thrown as
+ * NMLParserError, exactly as compilation would.
+ */
+export function getDiagnostics(source: string): NMLDiagnostic[] {
+  return buildAstWithState(source).warnings;
 }
 
 function collectScopeIds(nodes: ASTNode[]): Set<string> {
@@ -276,6 +291,6 @@ export const nmlCompiler: CompilerAdapter = new TSCompiler();
 
 export { buildAst, buildAstWithState, generateHtml, renderVariables, NMLParserError, findComponentRootNode, parseLineRaw, isTruthy, postProcessConditionalsPass };
 export type { RenderOptions };
-export type { ASTNode, ComponentMap, GlobalStyles, StateMap, BuildAstResult };
+export type { ASTNode, ComponentMap, GlobalStyles, StateMap, BuildAstResult, NMLDiagnostic };
 export { NMLLexerError } from "./lexer.js";
 export type { SourceLocation, Token, TokenKind } from "./lexer.js";

@@ -69,14 +69,18 @@ describe("buildAst — nesting", () => {
 });
 
 describe("buildAst — error handling", () => {
-  it("throws for tab indentation", () => {
-    expect(() => buildAst("div\n\tspan")).toThrow(NMLParserError);
-    expect(() => buildAst("div\n\tspan")).toThrow(/line 2.*tabs/i);
+  it("throws for a tab in a file that established space indentation", () => {
+    expect(() => buildAst("div\n    span\n\tp")).toThrow(NMLParserError);
+    expect(() => buildAst("div\n    span\n\tp")).toThrow(/this file indents with 4 spaces.*line 3 uses 1 tab/i);
   });
 
-  it("throws for 2-space (non-standard) indentation", () => {
-    expect(() => buildAst("div\n  span")).toThrow(NMLParserError);
-    expect(() => buildAst("div\n  span")).toThrow(/Non-standard indentation/);
+  it("throws for non-standard indentation relative to the established unit", () => {
+    expect(() => buildAst("div\n    span\n      p")).toThrow(NMLParserError);
+    expect(() => buildAst("div\n    span\n      p")).toThrow(/this file indents with 4 spaces.*line 3 uses 6 spaces/);
+  });
+
+  it("throws when the first indented line cannot establish a unit", () => {
+    expect(() => buildAst("div\n   span")).toThrow(/cannot infer the indent unit from 3 spaces/);
   });
 
   it("throws for too-deep indentation", () => {
@@ -85,8 +89,9 @@ describe("buildAst — error handling", () => {
   });
 
   it("throws for bad indentation inside multiline block", () => {
-    expect(() => buildAst("style:\n  body")).toThrow(NMLParserError);
-    expect(() => buildAst("style:\n  body")).toThrow(/Non-standard indentation/);
+    const src = "div\n    p\nstyle:\n    body\n      x";
+    expect(() => buildAst(src)).toThrow(NMLParserError);
+    expect(() => buildAst(src)).toThrow(/this file indents with 4 spaces.*line 5 uses 6 spaces/);
   });
 
   it("throws for content pipe not indented under parent", () => {

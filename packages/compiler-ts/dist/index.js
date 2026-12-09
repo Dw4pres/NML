@@ -18,8 +18,12 @@ class TSCompiler {
         const renderOpts = {
             readFile: options.readFile,
             basePath: options.basePath,
+            includes: options.includes,
         };
-        const { ast, state } = buildAstWithState(input, { components, globalStyles });
+        const { ast, state, warnings } = buildAstWithState(input, { components, globalStyles });
+        if (options.onWarning)
+            for (const w of warnings)
+                options.onWarning(w);
         // Declared @state seeds the render context; explicit context passed to
         // render() wins on name collision (see docs/templating.md).
         const effectiveContext = seedStateContext(state, context);
@@ -88,6 +92,14 @@ function buildStatePayload(state, context) {
     catch {
         return escape(JSON.stringify(state));
     }
+}
+/**
+ * Lint path: parse `source` and return its non-fatal diagnostics. Hard errors
+ * (bad indentation, single-brace interpolation, …) are thrown as
+ * NMLParserError, exactly as compilation would.
+ */
+export function getDiagnostics(source) {
+    return buildAstWithState(source).warnings;
 }
 function collectScopeIds(nodes) {
     const ids = new Set();

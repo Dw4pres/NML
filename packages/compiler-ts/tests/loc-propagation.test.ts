@@ -42,23 +42,23 @@ describe("AST node source location propagation", () => {
 });
 
 describe("NMLParserError carries loc from the offending line", () => {
-  it("reports line 2 for tab indentation error", () => {
+  it("reports line 3 for tab indentation error", () => {
     try {
-      buildAst("div\n\tspan");
+      buildAst("div\n    span\n\tp");
       expect.fail("should have thrown");
     } catch (e) {
       expect(e).toBeInstanceOf(NMLParserError);
-      expect((e as NMLParserError).loc.line).toBe(2);
+      expect((e as NMLParserError).loc.line).toBe(3);
     }
   });
 
-  it("reports line 2 for non-standard indentation error", () => {
+  it("reports line 3 for non-standard indentation error", () => {
     try {
-      buildAst("div\n  span");
+      buildAst("div\n  span\n   p");
       expect.fail("should have thrown");
     } catch (e) {
       expect(e).toBeInstanceOf(NMLParserError);
-      expect((e as NMLParserError).loc.line).toBe(2);
+      expect((e as NMLParserError).loc.line).toBe(3);
     }
   });
 

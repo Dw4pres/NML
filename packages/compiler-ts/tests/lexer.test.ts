@@ -84,33 +84,52 @@ describe("lexer — token locations", () => {
 });
 
 describe("lexer — error handling", () => {
-  it("throws NMLLexerError for tab indentation with loc.line set", () => {
+  it("throws NMLLexerError for a tab in a file that established space indentation", () => {
     try {
-      tokenize("div\n\tspan");
+      tokenize("div\n    span\n\tp");
       expect.fail("should have thrown");
     } catch (e) {
       expect(e).toBeInstanceOf(NMLLexerError);
-      expect((e as NMLLexerError).loc.line).toBe(2);
+      expect((e as NMLLexerError).loc.line).toBe(3);
+      expect((e as NMLLexerError).message).toMatch(/this file indents with 4 spaces/);
     }
   });
 
-  it("throws NMLLexerError for 2-space indentation", () => {
+  it("throws NMLLexerError naming the 2-space unit for a 3-space line", () => {
     try {
-      tokenize("div\n  span");
+      tokenize("div\n  span\n   p");
       expect.fail("should have thrown");
     } catch (e) {
       expect(e).toBeInstanceOf(NMLLexerError);
-      expect((e as NMLLexerError).loc.line).toBe(2);
+      expect((e as NMLLexerError).loc.line).toBe(3);
+      expect((e as NMLLexerError).message).toMatch(/this file indents with 2 spaces.*line 3 uses 3 spaces/);
     }
   });
 
   it("throws NMLLexerError for bad indentation inside multiline block", () => {
     try {
-      tokenize("style:\n  body");
+      tokenize("style:\n    body\n      x");
       expect.fail("should have thrown");
     } catch (e) {
       expect(e).toBeInstanceOf(NMLLexerError);
-      expect((e as NMLLexerError).loc.line).toBe(2);
+      expect((e as NMLLexerError).loc.line).toBe(3);
     }
+  });
+});
+
+describe("lexer — indent unit inference", () => {
+  it("accepts 2-space indentation and reports levels", () => {
+    const levels = tokenize("div\n  p\n    span").filter((t) => t.kind === "INDENT").map((t) => t.level);
+    expect(levels).toEqual([0, 1, 2]);
+  });
+
+  it("accepts tab indentation and reports levels", () => {
+    const levels = tokenize("div\n\tp\n\t\tspan").filter((t) => t.kind === "INDENT").map((t) => t.level);
+    expect(levels).toEqual([0, 1, 2]);
+  });
+
+  it("keeps relative indent inside multiline blocks for a 2-space file", () => {
+    const lines = tokenize("style:\n  .a {\n    color: red;\n  }").filter((t) => t.kind === "MULTILINE_LINE");
+    expect(lines.map((t) => t.value)).toEqual([".a {", "  color: red;", "}"]);
   });
 });

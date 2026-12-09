@@ -13,7 +13,7 @@ export interface Token {
     kind: TokenKind;
     value: string;
     loc: SourceLocation;
-    /** For INDENT tokens: indentation level (0-based, each level = 4 spaces) */
+    /** For INDENT tokens: indentation level (0-based, each level = one indent unit) */
     level?: number;
 }
 /**
