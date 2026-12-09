@@ -11,28 +11,37 @@
   <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/Dw4pres/NML&subdirectory=packages/worker-template"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare Workers"></a>
 </p>
 
-## 📊 Why NML?
-
-**52% fewer lines of code** vs equivalent React/Next.js apps.  
-**No JavaScript framework runtime** — pure HTML with optional HTMX (14KB) or Alpine.js (15KB).  
-**Instant page loads** with no hydration or VDOM reconciliation.
-
-| Feature | NML | React/Next.js |
-|---|---|---|
-| **Total LOC** | 81 | 170 |
-| **Feature-only LOC** | 64 | 130 |
-| **Bundle Size** | 0-15 KB (optional HTMX/Alpine) | 42-250 KB |
-| **Files Required** | 5 | 9 |
-| **Page Load** | Instant (server-rendered) | 200-800ms (hydration) |
-| **Interactivity** | HTMX attributes (declarative) | Component state (imperative) |
-
-*Based on benchmark: User Directory with Refresh + Delete mutations*
-
 # ⚡ NML (Neat Markup Language)
 
-**The Minimal-Overhead, Agent-Optimized Edge Framework.**
+**A markup language designed for agents to write and humans to audit.**
 
-NML is a component-first markup language that compiles to clean HTML. Write less boilerplate than plain HTML, get scoped CSS, named slots, template variables, declared state, and a full edge-ready toolchain — without a heavy client framework runtime.
+NML is a component-first markup language that compiles to clean HTML. It exists because the economics of web development flipped: the author of most new code is now an AI agent, and the human's job is to review what the agent wrote. Frameworks designed for human authors optimize for the wrong reader — they spread an app across components, hooks, stores, and build config, and charge the reviewer for reassembling it.
+
+NML inverts that. An app is a set of `.nml` files a human can read top to bottom:
+
+* **All state is declared at the top of the file** — no stores, no hooks, no hidden wiring. If a name isn't declared, the compiler rejects it and says what to add.
+* **Every mutation happens at the event site** — the button that changes state says so, in its own line.
+* **Stateless is the default** — a file with no `@state` compiles to pure HTML with zero client JavaScript. Interactivity is opt-in, per file.
+* **No closing tags, no braces, no framework runtime** — indentation is structure, and the compiler emits HTML plus, when a file declares state, one small runtime (~13 KB, unminified).
+
+Humans can write NML too — it's friendly to look at and easy to learn. But every design decision is made for the agent author and the human auditor, in that order.
+
+## 📊 Measured, not claimed
+
+Most framework comparisons are marketing. Since 2.3.0, every NML build emits **`nml-stats.json`** — per-file source size, AST-derived construct counts, and output sizes, computed by the compiler itself. The numbers below come from that file.
+
+**Paired build — "Meal Loop"** (recipe collection, detail view, week planner, grocery list), built twice from the same spec, once in NML and once in TypeScript/React:
+
+| View layer | NML | TypeScript/React |
+|---|---|---|
+| **Files** | 6 | — |
+| **Lines** | **178** | **505** |
+| **Source bytes** | 6,541 | — |
+| **State declarations** | 19 | — |
+| **Event actions** | 14 | — |
+| **Client runtime** | ~13 KB (only because state is used) | framework runtime |
+
+The NML view layer is **about 65% fewer lines** for the same app — one paired build, view layer only, not a universal constant. The point isn't the exact percentage; it's that you don't have to take our word for it. Build any NML app and read its `nml-stats.json`.
 
 ## 🎮 Try it Out
 
@@ -44,32 +53,35 @@ Write NML in the browser — see compiled HTML update live. No install required.
 
 ## ✨ The "Aha!" Moment
 
-Write 60% less code. Eliminate closing tags, braces, and client-side JS bloat. NML natively understands HTMX and Alpine.js, absorbing the mental overhead so you (and your AI agents) can move faster.
+This is the real top of the Meal Loop app's main view — the file the stats above were measured from:
 
 ```nml
-// views/dashboard.nml
-doctype.html
-html
-    head
-        title | User Dashboard
-    
-    body.class("p-8 font-sans bg-gray-900 text-white")
-        h1.class("text-2xl font-bold mb-4") | System Users
-        
-        // HTMX seamlessly integrated without JS bloat
-        button.hx-get("/api/users").hx-target("#user-list").class("bg-blue-600 p-2") 
-            | Refresh Data
-        
-        div.id("user-list").class("mt-6")
-            @if(users)
-                table.class("w-full text-left")
-                    @each(users as user)
-                        tr.class("border-b border-gray-700")
-                            td.class("p-2") | {{ user.name }}
-                            td.class("p-2 text-gray-400") | {{ user.email }}
-            @else
-                p.class("text-gray-500 py-4") | No users found in database.
+// views/index.nml (excerpt)
+@state.recipes([])
+@state.selectedId("")
+@state.showAdd(false)
+@state.mon("")
+@state.tue("")
+// …one declaration per weekday, plus pantry and checklist state
+
+div.class("app")
+    header.class("top")
+        h1 | Meal Loop
+        button.class("btn primary").on:click("showAdd = !showAdd") | Add a recipe
+    @if(showAdd)
+        @include("partials/add-form.nml")
+    @endif
+    main.class("recipes")
+        @if(selectedId)
+            @include("partials/recipe-detail.nml")
+        @else
+            @include("partials/collection.nml")
+        @endif
+    @include("partials/week-plan.nml")
+    @include("partials/grocery-list.nml")
 ```
+
+Everything an auditor needs is on the page: the state inventory at the top, a toggle written where the click happens, and conditional rendering that swaps a detail view in for the collection — a whole class of "wrong view rendered" bugs is structurally impossible, because the two views are branches of one `@if`, not separate routes an agent can wire up wrong.
 
 ## 🚀 Quick Start
 
@@ -216,7 +228,7 @@ html
         main | {{ content }}
 ```
 
-Includes inherit the parent context and support nesting. Circular includes throw a parse error.
+Includes inherit the parent context and support nesting. Circular includes throw a parse error. The Vite plugin resolves includes in all of its render paths — dev, HMR, and production builds — so a partial that works in dev works in the bundle.
 
 ### Events
 
@@ -242,9 +254,36 @@ button.on:click("count = 0") | Reset
 
 Declared state seeds the render context, so `{{ }}`, `@if`, and `@each` work with it like any other variable. Handlers that touch declared state become `data-nml-action` attributes instead of inline `on*` handlers; anything else passes through unchanged. The compiler also serializes the initial state into a `<script type="application/json" data-nml-state>` payload for the client runtime to pick up.
 
+State is file-local by design: a partial declares the names its own actions use. There is no global store, no computed values, and no watchers — if state changes, the line that changed it is in the file, on the element that caused it. Referencing an undeclared name is a compile error, and the error names the declaration to add.
+
 > The `@nml-lang/state` runtime wires `data-nml-action` up: full-page files auto-mount through the Vite plugin, and fragments mount manually with `mountNmlState`. HTMX and Alpine still work alongside it for server-driven interactivity.
 
 v1 limits: file-level state only (no component-local state), one state action per element, no comparison expressions in `@if`. Full reference: [`docs/templating.md`](docs/templating.md).
+
+## 📈 Build Stats (`nml-stats.json`)
+
+Every production build writes `nml-stats.json` next to the output (Vite plugin option `stats`, on by default). Counts are derived from the AST, never from text matching, so the numbers mean the same thing for every project and every author — human or agent.
+
+Per file: source bytes and lines; counts of `@state` declarations, state actions, `@each`, `@if`, and `@include`; the state-seed size; emitted HTML and module sizes; and compile time. Plus a totals rollup:
+
+```json
+{
+  "version": 1,
+  "totals": {
+    "files": 6,
+    "sourceBytes": 6541,
+    "sourceLines": 178,
+    "seedBytes": 249,
+    "htmlBytes": 4790,
+    "moduleBytes": 0,
+    "counts": { "state": 19, "actions": 14, "each": 4, "if": 17, "includes": 5 }
+  }
+}
+```
+
+*(The Meal Loop totals from the paired build above — the whole app's initial state serializes to 249 bytes.)*
+
+The compiler exposes the same data programmatically as `computeFileStats` in `@nml-lang/compiler-ts`, for agents and tooling that want to measure a codebase without building it.
 
 ## 🧠 AI-Native (MCP Server)
 
@@ -323,7 +362,7 @@ In your Zed `settings.json` (macOS: `~/.config/zed/settings.json`):
 | Package | npm | Description |
 |---|---|---|
 | [`@nml-lang/compiler-ts`](packages/compiler-ts/) | [![npm](https://img.shields.io/npm/v/%40nml-lang%2Fcompiler-ts?color=000)](https://www.npmjs.com/package/@nml-lang/compiler-ts) | Core TS compiler — lexer, parser, renderer, CompilerAdapter |
-| [`@nml-lang/state`](packages/state/) | — | Minimal client runtime — mounts `@state`, wires `data-nml-action` |
+| [`@nml-lang/state`](packages/state/) | [![npm](https://img.shields.io/npm/v/%40nml-lang%2Fstate?color=000)](https://www.npmjs.com/package/@nml-lang/state) | Minimal client runtime — mounts `@state`, wires `data-nml-action` |
 | [`@nml-lang/cli`](packages/cli/) | [![npm](https://img.shields.io/npm/v/%40nml-lang%2Fcli?color=000)](https://www.npmjs.com/package/@nml-lang/cli) | `nml` binary — init, dev, build, deploy, test commands |
 | [`@nml-lang/vite-plugin`](packages/vite-plugin-nml/) | [![npm](https://img.shields.io/npm/v/%40nml-lang%2Fvite-plugin?color=000)](https://www.npmjs.com/package/@nml-lang/vite-plugin) | Vite transform plugin — `*.nml` → ESM, HMR, HTML emission |
 | [`@nml-lang/router`](packages/router/) | [![npm](https://img.shields.io/npm/v/%40nml-lang%2Frouter?color=000)](https://www.npmjs.com/package/@nml-lang/router) | Universal routing layer (`views/` → URL mapping) |
@@ -377,6 +416,8 @@ worker-template/
 
 ## 🛠️ Design Principles
 
+* **Agent = author, human = auditor:** The language optimizes for an agent writing correctly the first time and a human verifying it at a glance. Anything that helps one and hurts the other gets scrutinized; auditability wins ties.
+
 * **Server-rendered by default:** Pages render instantly and work without JavaScript.
 
 * **No VDOM, no hydration:** NML → HTML is a pure function.
@@ -384,6 +425,8 @@ worker-template/
 * **Components are simple:** Input + slots → HTML. Scoped styles injected only when used.
 
 * **State is declared, not hidden:** `@state` lives at the top of the file where anyone can read it, and every mutation is visible at the event site. Files without it ship zero client JS.
+
+* **Measured by default:** The compiler reports the size and shape of everything it builds (`nml-stats.json`), so claims about an NML codebase are checkable instead of vibes.
 
 * **Interactivity is progressive:** Use native HTML, `on:*` events, HTMX, or Alpine.js.
 
