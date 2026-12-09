@@ -27,13 +27,17 @@
     "registry": "https://registry.npmjs.org"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@modelcontextprotocol/server": "2.4.0",
     "@nml-lang/compiler-ts": "^2.2.2",
-    "@modelcontextprotocol/sdk": "^1.0.0"
+    "agents": "^0.35.1"
   },
   "devDependencies": {
-    "vitest": "^2.0.0",
+    "@cloudflare/workers-types": "^5.20261207.1",
+    "@types/node": "^20.0.0",
     "@vitest/coverage-v8": "^2.0.0",
     "typescript": "^5.5.0",
-    "@types/node": "^20.0.0"
+    "vitest": "^2.0.0",
+    "wrangler": "^4.172.1"
   }
 }

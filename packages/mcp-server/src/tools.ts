@@ -109,6 +109,12 @@ export async function listComponents(
     return { ok: false, error: `Cannot read file: ${filePath}` };
   }
 
+  return listComponentsFromSource(source);
+}
+
+export function listComponentsFromSource(
+  source: string
+): ListComponentsResult | ErrorResult {
   // Validate syntax first (build then discard — catches errors)
   try {
     buildAst(source);
