@@ -30,18 +30,12 @@ Humans can write NML too — it's friendly to look at and easy to learn. But eve
 
 Most framework comparisons are marketing. Since 2.3.0, every NML build emits **`nml-stats.json`** — per-file source size, AST-derived construct counts, and output sizes, computed by the compiler itself. The numbers below come from that file.
 
-**Paired build — "Meal Loop"** (recipe collection, detail view, week planner, grocery list), built twice from the same spec, once in NML and once in TypeScript/React:
+**Paired build** — a meal-planning app (recipe collection, detail view, week planner, grocery list), built twice from the same spec:
 
-| View layer | NML | TypeScript/React |
-|---|---|---|
-| **Files** | 6 | — |
-| **Lines** | **178** | **505** |
-| **Source bytes** | 6,541 | — |
-| **State declarations** | 19 | — |
-| **Event actions** | 14 | — |
-| **Client runtime** | ~13 KB (only because state is used) | framework runtime |
+- **NML view layer: 178 lines** across 6 files
+- **TypeScript/React view layer: 505 lines**
 
-The NML view layer is **about 65% fewer lines** for the same app — one paired build, view layer only, not a universal constant. The point isn't the exact percentage; it's that you don't have to take our word for it. Build any NML app and read its `nml-stats.json`.
+That's **about 65% fewer lines** for the same app — one paired build, view layer only, not a universal constant. The point isn't the exact percentage; it's that you don't have to take our word for it. The same stats file reports the NML build's full shape — 6,541 source bytes, 19 state declarations, 14 event actions, a 249-byte initial-state seed — and every NML app produces one. Run a build, read the file, check us.
 
 ## 🎮 Try it Out
 
@@ -53,7 +47,7 @@ Write NML in the browser — see compiled HTML update live. No install required.
 
 ## ✨ The "Aha!" Moment
 
-This is the real top of the Meal Loop app's main view — the file the stats above were measured from:
+This is the real top of that app's main view — the file the stats above were measured from:
 
 ```nml
 // views/index.nml (excerpt)
@@ -66,7 +60,7 @@ This is the real top of the Meal Loop app's main view — the file the stats abo
 
 div.class("app")
     header.class("top")
-        h1 | Meal Loop
+        h1 | Meal Planner
         button.class("btn primary").on:click("showAdd = !showAdd") | Add a recipe
     @if(showAdd)
         @include("partials/add-form.nml")
@@ -281,7 +275,7 @@ Per file: source bytes and lines; counts of `@state` declarations, state actions
 }
 ```
 
-*(The Meal Loop totals from the paired build above — the whole app's initial state serializes to 249 bytes.)*
+*(Totals from the paired build above — the whole app's initial state serializes to 249 bytes.)*
 
 The compiler exposes the same data programmatically as `computeFileStats` in `@nml-lang/compiler-ts`, for agents and tooling that want to measure a codebase without building it.
 
