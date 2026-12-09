@@ -326,9 +326,10 @@ describe("vite-plugin-nml generateBundle", () => {
 
     await (plugin.generateBundle as Function).call(ctx, {}, {});
 
-    expect(emitted).toHaveLength(1);
-    expect(emitted[0].fileName).toBe("index.html");
-    expect(emitted[0].source).toContain("<p>Built!</p>");
+    const html = emitted.filter((f) => f.fileName !== "nml-stats.json");
+    expect(html).toHaveLength(1);
+    expect(html[0].fileName).toBe("index.html");
+    expect(html[0].source).toContain("<p>Built!</p>");
   });
 
   it("emits nothing when viewsDir is empty", async () => {
@@ -637,5 +638,87 @@ describe("vite-plugin-nml @include", () => {
       error(msg: string): never { throw new Error(msg); },
     };
     await expect((plugin.generateBundle as Function).call(ctx, {}, {})).rejects.toThrow(/Circular @include/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// nml-stats.json emission
+// ---------------------------------------------------------------------------
+
+describe("vite-plugin-nml stats", () => {
+  let tmpDir: string;
+
+  const INDEX = '@state.count(0)\ndiv\n    @include("partials/header.nml")\n    button.on:click("count++") | Add\n    @if(count)\n        p | {{ count }}\n    @endif\n';
+  const HEADER = 'header\n    @each(items as item)\n        p | {{ item }}\n    @endeach\n';
+
+  beforeEach(async () => {
+    tmpDir = await mkdtemp(join(tmpdir(), "nml-plugin-stats-"));
+    await mkdir(join(tmpDir, "views", "partials"), { recursive: true });
+    await writeFile(join(tmpDir, "views", "index.nml"), INDEX, "utf-8");
+    await writeFile(join(tmpDir, "views", "partials", "header.nml"), HEADER, "utf-8");
+  });
+  afterEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true });
+  });
+
+  async function runBuild(opts: Parameters<typeof nmlPlugin>[0]) {
+    const plugin = nmlPlugin(opts) as any;
+    plugin.configResolved({ root: tmpDir });
+    plugin.buildStart?.();
+    const modules: Record<string, string> = {};
+    for (const rel of ["views/index.nml", "views/partials/header.nml"]) {
+      const id = join(tmpDir, rel);
+      const src = await readFile(id, "utf-8");
+      modules[rel] = (await callTransform(plugin, src, id))!.code;
+    }
+    const emitted: Array<{ fileName: string; source: string }> = [];
+    const ctx = {
+      emitFile(f: { fileName: string; source: string }) { emitted.push(f); },
+      error(msg: string): never { throw new Error(msg); },
+    };
+    await plugin.generateBundle.call(ctx, {}, {});
+    return { modules, emitted };
+  }
+
+  it("emits a parseable nml-stats.json with module sizes and known counts", async () => {
+    const { modules, emitted } = await runBuild({});
+    const asset = emitted.find((f) => f.fileName === "nml-stats.json");
+    expect(asset).toBeDefined();
+    const doc = JSON.parse(asset!.source);
+
+    expect(doc.version).toBe(1);
+    expect(doc.files.map((f: any) => f.path)).toEqual(["views/index.nml", "views/partials/header.nml"]);
+    const [index, header] = doc.files;
+
+    expect(index.moduleBytes).toBe(Buffer.byteLength(modules["views/index.nml"]));
+    expect(header.moduleBytes).toBe(Buffer.byteLength(modules["views/partials/header.nml"]));
+    expect(index.counts).toEqual({ state: 1, actions: 1, each: 0, if: 1, includes: 1 });
+    expect(header.counts).toEqual({ state: 0, actions: 0, each: 1, if: 0, includes: 0 });
+    expect(index.seedBytes).toBe(Buffer.byteLength('{"count":0}'));
+    expect(header.seedBytes).toBe(0);
+    expect(index.sourceBytes).toBe(Buffer.byteLength(INDEX));
+    expect(index.sourceLines).toBe(7);
+
+    const html = emitted.find((f) => f.fileName === "index.html")!.source;
+    expect(index.htmlBytes).toBe(Buffer.byteLength(html));
+    expect(header.htmlBytes).toBe(Buffer.byteLength(emitted.find((f) => f.fileName === "partials/header.html")!.source));
+
+    expect(doc.totals.files).toBe(2);
+    expect(doc.totals.moduleBytes).toBe(index.moduleBytes + header.moduleBytes);
+    expect(doc.totals.sourceBytes).toBe(index.sourceBytes + header.sourceBytes);
+    expect(doc.totals.counts).toEqual({ state: 1, actions: 1, each: 1, if: 1, includes: 1 });
+  });
+
+  it("stats: false emits nothing", async () => {
+    const { emitted } = await runBuild({ stats: false });
+    expect(emitted.some((f) => f.fileName === "nml-stats.json")).toBe(false);
+    expect(emitted.map((f) => f.fileName).sort()).toEqual(["index.html", "partials/header.html"]);
+  });
+
+  it("stats: <path> writes to the path resolved from root and does not emit an asset", async () => {
+    const { emitted } = await runBuild({ stats: "reports/out.json" });
+    expect(emitted.some((f) => f.fileName === "nml-stats.json")).toBe(false);
+    const doc = JSON.parse(await readFile(join(tmpDir, "reports", "out.json"), "utf-8"));
+    expect(doc.totals.files).toBe(2);
   });
 });

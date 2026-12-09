@@ -152,6 +152,119 @@ function collectScopeIds(nodes: ASTNode[]): Set<string> {
 }
 
 // ---------------------------------------------------------------------------
+// Build stats (nml-stats.json, format version 1)
+// ---------------------------------------------------------------------------
+
+export interface StatsCounts {
+  state: number;
+  actions: number;
+  each: number;
+  if: number;
+  includes: number;
+}
+
+export interface FileStats {
+  path: string;
+  sourceBytes: number;
+  sourceLines: number;
+  counts: StatsCounts;
+  seedBytes: number;
+  htmlBytes: number;
+  moduleBytes: number;
+  compileMs: number;
+}
+
+export interface StatsFile {
+  version: 1;
+  files: FileStats[];
+  totals: {
+    files: number;
+    sourceBytes: number;
+    sourceLines: number;
+    seedBytes: number;
+    htmlBytes: number;
+    moduleBytes: number;
+    counts: StatsCounts;
+  };
+}
+
+const byteLength = (s: string): number => new TextEncoder().encode(s).length;
+
+function emptyCounts(): StatsCounts {
+  return { state: 0, actions: 0, each: 0, if: 0, includes: 0 };
+}
+
+/**
+ * Compute one file's build stats from source. Parses once; counts come from
+ * the AST. `opts.html` is the already-rendered HTML (htmlBytes is 0 when
+ * omitted — no render happens here). moduleBytes is left 0 for the caller
+ * (the Vite plugin) to fill in.
+ */
+export function computeFileStats(
+  source: string,
+  opts: { path?: string; html?: string } = {}
+): FileStats {
+  const t0 = performance.now();
+  const { ast, state } = buildAstWithState(source);
+  const counts = emptyCounts();
+  counts.state = Object.keys(state).length;
+
+  const walk = (nodes: ASTNode[]): void => {
+    for (const n of nodes) {
+      if (n.element === "@each") counts.each++;
+      else if (n.element === "@if") counts.if++;
+      else if (n.element === "@include") counts.includes++;
+      for (const [key, value] of Object.entries(n.attributes)) {
+        if (key.startsWith("on") && key.length > 2 && typeof value === "string") counts.actions++;
+      }
+      // on:* handlers translated to state actions no longer carry their on* key
+      if (typeof n.attributes["data-nml-action"] === "string") counts.actions++;
+      walk(n.children);
+      if (n.elseBranch) walk(n.elseBranch);
+      if (n.elseifBranch) walk(n.elseifBranch);
+    }
+  };
+  walk(ast);
+
+  const seedBytes = counts.state > 0 ? byteLength(buildStatePayload(state, {})) : 0;
+  const compileMs = performance.now() - t0;
+
+  return {
+    path: opts.path ?? "",
+    sourceBytes: byteLength(source),
+    sourceLines: source === "" ? 0 : source.split("\n").length - (source.endsWith("\n") ? 1 : 0),
+    counts,
+    seedBytes,
+    htmlBytes: opts.html !== undefined ? byteLength(opts.html) : 0,
+    moduleBytes: 0,
+    compileMs,
+  };
+}
+
+/** Assemble the nml-stats.json document: files sorted by path, totals summed exactly. */
+export function buildStatsFile(files: FileStats[]): StatsFile {
+  const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const totals: StatsFile["totals"] = {
+    files: sorted.length,
+    sourceBytes: 0,
+    sourceLines: 0,
+    seedBytes: 0,
+    htmlBytes: 0,
+    moduleBytes: 0,
+    counts: emptyCounts(),
+  };
+  for (const f of sorted) {
+    totals.sourceBytes += f.sourceBytes;
+    totals.sourceLines += f.sourceLines;
+    totals.seedBytes += f.seedBytes;
+    totals.htmlBytes += f.htmlBytes;
+    totals.moduleBytes += f.moduleBytes;
+    for (const k of Object.keys(totals.counts) as Array<keyof StatsCounts>) totals.counts[k] += f.counts[k];
+  }
+  return { version: 1, files: sorted, totals };
+}
+
+// ---------------------------------------------------------------------------
 // Singleton default export — V8-optimised TS engine
 // ---------------------------------------------------------------------------
 
