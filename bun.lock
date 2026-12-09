@@ -97,7 +97,7 @@
     },
     "packages/vite-plugin-nml": {
       "name": "@nml-lang/vite-plugin",
-      "version": "2.2.4",
+      "version": "2.2.5",
       "dependencies": {
         "@nml-lang/compiler-ts": "^2.2.3",
         "@nml-lang/state": "^2.2.0",
