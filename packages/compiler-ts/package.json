@@ -1,6 +1,6 @@
 {
   "name": "@nml-lang/compiler-ts",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "NML compiler — parse and render .nml templates to HTML",
   "type": "module",
   "main": "./src/index.js",
@@ -10,17 +10,24 @@
     ".": {
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./client": {
+      "import": "./dist/client.js",
+      "types": "./dist/client.d.ts"
     }
   },
   "files": [
     "dist",
-    "src"
+    "src",
+    "examples"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "prepack": "node ../../scripts/sync-examples.mjs compiler-ts",
+    "postpack": "node ../../scripts/sync-examples.mjs --clean"
   },
   "repository": {
     "type": "git",

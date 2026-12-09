@@ -79,7 +79,7 @@ describe("vite-plugin-nml transform", () => {
 
   it("throws on invalid NML syntax", async () => {
     const plugin = nmlPlugin();
-    const badNml = "div\n  bad-indent"; // 2-space indent is wrong
+    const badNml = "div\n    p\n   bad-indent"; // 3 spaces in a 4-space file
 
     await expect(
       callTransform(plugin as Plugin, badNml, "/views/bad.nml")
@@ -92,7 +92,7 @@ describe("vite-plugin-nml transform", () => {
     // Set root so relative path is computed correctly
     plugin.configResolved?.({ root: "/project" });
 
-    const badNml = "div\n  bad";
+    const badNml = "div\n    p\n   bad";
     let caught: Error | null = null;
     try {
       await callTransform(plugin as Plugin, badNml, "/project/views/bad.nml");
@@ -237,7 +237,7 @@ describe("vite-plugin-nml handleHotUpdate", () => {
 
   it("falls back to full-reload when .nml has a parse error", async () => {
     const filePath = join(tmpDir, "broken.nml");
-    await writeFile(filePath, "div\n  bad-indent", "utf-8");
+    await writeFile(filePath, "div\n    p\n   bad-indent", "utf-8");
 
     const plugin = nmlPlugin() as Plugin & {
       handleHotUpdate?: (ctx: { file: string; server: unknown }) => Promise<unknown[]>;
@@ -461,7 +461,7 @@ describe("vite-plugin-nml transform — @state", () => {
 // Golden output of nmlToEsm for a stateless file, captured from the
 // pre-@state implementation. Any change to the stateless template must
 // update this deliberately — it guards the zero-cost default.
-const STATELESS_GOLDEN = String.raw`import { buildAst, generateHtml } from "@nml-lang/compiler-ts";
+const STATELESS_GOLDEN = String.raw`import { buildAst, generateHtml } from "@nml-lang/compiler-ts/client";
 
 const _source = "div\n    p(\"Hello\")";
 const _globalContext = {};
@@ -597,7 +597,7 @@ describe("vite-plugin-nml @include", () => {
         await writeFile(indexPath, 'div\n    @include("partials/nope.nml")\n', "utf-8");
         await expect(
           callTransform(nmlPlugin() as Plugin, await readFile(indexPath, "utf-8"), indexPath)
-        ).rejects.toThrow(/cannot read file "partials\/nope.nml"/);
+        ).rejects.toThrow(/@include\("partials\/nope.nml"\) in .*index\.nml:2 cannot be resolved — looked for ".*partials\/nope\.nml"/);
       });
 
       it("a circular include errors cleanly (transform and dev render)", async () => {

@@ -33,7 +33,7 @@ describe("compile", () => {
   });
 
   it("returns ok:false with line/column on parse error", async () => {
-    const result = await compile("div\n  bad-indent");
+    const result = await compile("div\n    p\n  bad-indent");
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.line).toBeTypeOf("number");
@@ -64,7 +64,7 @@ describe("lint", () => {
   });
 
   it("returns valid:false with error details for bad indent", () => {
-    const result = lint("div\n  bad");
+    const result = lint("div\n    p\n  bad");
     expect(result.ok).toBe(true);
     expect(result.valid).toBe(false);
     expect(result.errors.length).toBeGreaterThan(0);
@@ -183,7 +183,7 @@ describe("listComponents", () => {
   it("returns ok:false when file has parse errors", async () => {
     const result = await listComponents(
       "/fake/components.nml",
-      mockRead("div\n  bad-indent")
+      mockRead("div\n    p\n  bad-indent")
     );
     expect(result.ok).toBe(false);
     if (!result.ok) {

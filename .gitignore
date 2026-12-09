@@ -31,3 +31,9 @@ out.html
 # Wrangler / Cloudflare
 .wrangler/
 .dev.vars
+
+# Examples copied into packages by the prepack script (see scripts/sync-examples.mjs)
+packages/*/examples/
+
+# Scratch dirs created by the end-to-end build tests
+packages/vite-plugin-nml/tests/.tmp-*/

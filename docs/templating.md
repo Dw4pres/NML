@@ -450,6 +450,25 @@ await nmlCompiler.render(source, context, {
 
 > ⚠️ Absolute paths in `@include()` are not allowed and will throw a parse error.
 
+### Client builds — embedded includes
+
+The Vite plugin resolves every `@include` (transitively) at build time and ships the partial sources in an `includes` table inside the emitted module. The module imports `@nml-lang/compiler-ts/client`, a browser-safe entry with no `readFile` path, so `render()` and `mountNmlState({ render: view })` re-render partials with no filesystem and no options. An `@include` that cannot be resolved is a **build error** naming the include path, the including file and the path the compiler looked at.
+
+Server-side rendering is unchanged: `readFile` still works, and `RenderOptions.includes` (resolved path → source) can pre-seed partials ahead of it.
+
+---
+
+## 📐 Indentation
+
+The first indented line of a file sets its indent unit — **2 spaces, 4 spaces, or a tab** — and every later indented line must be a whole number of that unit. A mismatch is an error such as `this file indents with 2 spaces (set on line 2); line 14 uses 3 spaces`.
+
+---
+
+## 🚦 Diagnostics
+
+- **Single-brace interpolation is an error.** `p("Hello {name}")` fails the build with the correction `{{name}}`. Only a bare `{identifier}` (optionally dotted or with a `|filter`) in text is flagged; braces in `script`/`style` blocks, attribute values, `{}`, `{a, b}`, `${x}` and `{{x}}` are left alone. To print a literal `{name}`, write `&#123;name&#125;`.
+- **Raw HTML where NML syntax is expected is a warning.** A line like `<div class="x">` in element position produces a `raw-html` diagnostic naming the line and the NML form. The Vite plugin prints it in the build output; `getDiagnostics(source)` and `buildAstWithState(source).warnings` expose it programmatically. Markup in `| ...` text lines, strings and `script:`/`style:` blocks is not flagged.
+
 ---
 
 ## 🧩 Combining Features

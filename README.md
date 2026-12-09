@@ -124,7 +124,7 @@ document.body.innerHTML = render({ title: "Hello" });
 
 ## 📖 NML Syntax
 
-NML uses 4-space indentation to express nesting. There is no closing tag.
+NML uses indentation to express nesting; there is no closing tag. The first indented line of a file sets its unit — 2 spaces, 4 spaces, or a tab — and the whole file must use it (a mismatch is an error naming the unit the file established).
 
 ### Elements & Attributes
 
@@ -222,7 +222,7 @@ html
         main | {{ content }}
 ```
 
-Includes inherit the parent context and support nesting. Circular includes throw a parse error. The Vite plugin resolves includes in all of its render paths — dev, HMR, and production builds — so a partial that works in dev works in the bundle.
+Includes inherit the parent context and support nesting. Circular includes throw a parse error. The Vite plugin resolves includes in all of its render paths — dev, HMR, and production builds — so a partial that works in dev works in the bundle. Client builds embed every partial's source in the emitted module at build time, so nothing in the browser ever needs a `readFile`; an `@include` that cannot be resolved fails the build, naming the include path, the including file and where the compiler looked.
 
 ### Events
 

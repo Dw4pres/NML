@@ -6,7 +6,7 @@
  * never a concrete class. A future @nml/compiler-wasm package will export
  * a WasmCompiler satisfying the same interface.
  */
-import { buildAst, buildAstWithState, renderVariables, NMLParserError, findComponentRootNode, parseLineRaw, isTruthy, postProcessConditionalsPass, type StateMap, type BuildAstResult } from "./parser.js";
+import { buildAst, buildAstWithState, renderVariables, NMLParserError, findComponentRootNode, parseLineRaw, isTruthy, postProcessConditionalsPass, type StateMap, type BuildAstResult, type NMLDiagnostic } from "./parser.js";
 import { generateHtml, type RenderOptions } from "./renderer.js";
 import type { ASTNode, ComponentMap, GlobalStyles } from "./parser.js";
 export interface CompilerAdapter {
@@ -28,7 +28,17 @@ export interface CompileOptions {
     readFile?: (path: string) => Promise<string>;
     /** Absolute path of the NML file being rendered — resolves relative @include paths. */
     basePath?: string;
+    /** Embedded includes table (resolved path → partial source); consulted before readFile. */
+    includes?: Record<string, string>;
+    /** Called once per non-fatal diagnostic (e.g. raw HTML where NML syntax is expected). */
+    onWarning?: (warning: NMLDiagnostic) => void;
 }
+/**
+ * Lint path: parse `source` and return its non-fatal diagnostics. Hard errors
+ * (bad indentation, single-brace interpolation, …) are thrown as
+ * NMLParserError, exactly as compilation would.
+ */
+export declare function getDiagnostics(source: string): NMLDiagnostic[];
 export interface StatsCounts {
     state: number;
     actions: number;
@@ -74,7 +84,7 @@ export declare function buildStatsFile(files: FileStats[]): StatsFile;
 export declare const nmlCompiler: CompilerAdapter;
 export { buildAst, buildAstWithState, generateHtml, renderVariables, NMLParserError, findComponentRootNode, parseLineRaw, isTruthy, postProcessConditionalsPass };
 export type { RenderOptions };
-export type { ASTNode, ComponentMap, GlobalStyles, StateMap, BuildAstResult };
+export type { ASTNode, ComponentMap, GlobalStyles, StateMap, BuildAstResult, NMLDiagnostic };
 export { NMLLexerError } from "./lexer.js";
 export type { SourceLocation, Token, TokenKind } from "./lexer.js";
 //# sourceMappingURL=index.d.ts.map

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { mountNmlState, type State } from "../src/index.js";
+import { mountNmlState, readStatePayload, type State } from "../src/index.js";
 
 // Flush pending microtasks/macrotasks so async re-renders land.
 async function flush(): Promise<void> {
@@ -261,5 +261,54 @@ describe("mountNmlState — patching and focus", () => {
     expect(second.getState()).toEqual({ count: 11 });
     expect(first.getState()).toEqual({ count: 0 });
     second.destroy();
+  });
+});
+
+describe("mountNmlState — compiled-module render source and payload default", () => {
+  it("accepts a compiled .nml module namespace (object with render) as `render`", async () => {
+    document.body.innerHTML = '<button id="b" data-nml-action="count++" data-nml-event="click">+</button><p>0</p>';
+    const view = {
+      render: async (ctx: State) =>
+        `<button id="b" data-nml-action="count++" data-nml-event="click">+</button><p>${ctx.count}</p>`,
+      html: "ignored",
+    };
+    const mount = mountNmlState({ render: view, initial: { count: 0 } });
+    click(document.getElementById("b")!);
+    await flush();
+    expect(document.body.innerHTML).toContain("<p>1</p>");
+    mount.destroy();
+  });
+
+  it("keeps `this` for module-style render objects", async () => {
+    const view = {
+      prefix: "n=",
+      async render(this: { prefix: string }, ctx: State) {
+        return `<p>${this.prefix}${ctx.count}</p>`;
+      },
+    };
+    document.body.innerHTML = "<p>n=0</p>";
+    const mount = mountNmlState({ render: view, initial: { count: 0 } });
+    mount.setState({ count: 3 });
+    await flush();
+    expect(document.body.innerHTML).toBe("<p>n=3</p>");
+    mount.destroy();
+  });
+
+  it("defaults `initial` to the SSR script[data-nml-state] payload", () => {
+    document.body.innerHTML = '<p>x</p><script type="application/json" data-nml-state>{"count":7}</script>';
+    const mount = mountNmlState({ render: async () => "" });
+    expect(mount.getState()).toEqual({ count: 7 });
+    mount.destroy();
+  });
+
+  it("readStatePayload tolerates a missing or invalid payload", () => {
+    document.body.innerHTML = "";
+    expect(readStatePayload()).toEqual({});
+    document.body.innerHTML = '<script type="application/json" data-nml-state>{bad</script>';
+    expect(readStatePayload()).toEqual({});
+  });
+
+  it("throws a clear TypeError when render is neither a function nor a module", () => {
+    expect(() => mountNmlState({ render: {} as never, initial: {} })).toThrow(/compiled \.nml module/);
   });
 });

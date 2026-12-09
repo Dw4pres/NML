@@ -252,17 +252,47 @@ function evalArithmetic(rhs: string, state: State, action: string): number {
 // Mounting
 // ---------------------------------------------------------------------------
 
+/** A view render function, or a compiled `.nml` module namespace (anything with a `render`). */
+export type RenderSource =
+  | ((ctx: State) => Promise<string>)
+  | { render: (ctx: State) => Promise<string> };
+
 export interface MountOptions {
-  /** View render function: full state in, HTML string out. */
-  render: (ctx: State) => Promise<string>;
-  /** Initial state — normally read from the SSR `script[data-nml-state]` payload. */
-  initial: State;
+  /**
+   * What to re-render with: a render function (full state in, HTML string
+   * out) or the compiled `.nml` module itself — `import * as view from
+   * "./views/index.nml"` then `render: view`. The vite-plugin build embeds
+   * every `@include`d partial in that module, so re-rendering never needs a
+   * filesystem or a `readFile` option in the browser.
+   */
+  render: RenderSource;
+  /**
+   * Initial state. Defaults to the SSR `script[data-nml-state]` payload in
+   * the document (or `{}` when there is none).
+   */
+  initial?: State;
   /**
    * Element the mount owns for fragment patching. Defaults to
    * `document.body`. Event delegation always listens on `document`, but only
    * actions on elements inside `root` are handled.
    */
   root?: Element;
+}
+
+/**
+ * Read the SSR state payload (`<script type="application/json"
+ * data-nml-state>`) the compiler appends to pages that declare `@state`.
+ * Returns `{}` when absent or unparseable.
+ */
+export function readStatePayload(doc: Document = document): State {
+  const el = doc.querySelector("script[data-nml-state]");
+  if (!el || !el.textContent) return {};
+  try {
+    const parsed = JSON.parse(el.textContent);
+    return parsed && typeof parsed === "object" ? (parsed as State) : {};
+  } catch {
+    return {};
+  }
 }
 
 export interface StateMount {
@@ -285,8 +315,19 @@ const MOUNTED_ROOTS = new WeakMap<Element, () => void>();
 
 export function mountNmlState(options: MountOptions): StateMount {
   const root = options.root ?? document.body;
-  const render = options.render;
-  let state: State = { ...options.initial };
+  const source = options.render;
+  const render =
+    typeof source === "function"
+      ? source
+      : source && typeof (source as { render?: unknown }).render === "function"
+        ? (source as { render: (ctx: State) => Promise<string> }).render.bind(source)
+        : null;
+  if (!render) {
+    throw new TypeError(
+      "mountNmlState: `render` must be a function or a compiled .nml module (an object with a render function)."
+    );
+  }
+  let state: State = { ...(options.initial ?? readStatePayload()) };
   let destroyed = false;
 
   const previousDestroy = MOUNTED_ROOTS.get(root);

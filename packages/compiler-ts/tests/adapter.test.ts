@@ -38,7 +38,7 @@ describe("CompilerAdapter interface", () => {
   });
 
   it("throws NMLParserError (not a crash) for invalid NML", async () => {
-    await expect(nmlCompiler.render("div\n  bad-indent")).rejects.toThrow(NMLParserError);
+    await expect(nmlCompiler.render("div\n    span\n   bad-indent")).rejects.toThrow(NMLParserError);
   });
 
   it("injects scoped styles into output when components with styles are used", async () => {

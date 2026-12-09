@@ -1,0 +1,20 @@
+doctype.html
+html.lang("en")
+    head
+        meta.charset("utf-8")
+        meta.name("viewport").content("width=device-width, initial-scale=1")
+        title | Stateless NML app
+        style:
+            body { font-family: system-ui, sans-serif; margin: 0; color: #1e293b; }
+            main { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+            .site-header, .site-footer { background: #0f172a; color: white; padding: 1rem; }
+            .site-header a { color: #93c5fd; margin-right: 1rem; }
+            .card { border: 1px solid #cbd5e1; border-radius: 6px; padding: 1rem; margin: 1rem 0; }
+    body
+        @include("partials/header.nml")
+        main
+            h1 | Stateless app with partials
+            p | Every block below the page body is a partial pulled in with @include.
+            @include("partials/card.nml")
+            @include("partials/card-note.nml")
+        @include("partials/footer.nml")
