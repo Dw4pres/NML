@@ -37,7 +37,7 @@ describe("nml test — NML lint phase", () => {
 
   it("exits 1 before Vitest runs when a .nml file has a parse error", async () => {
     await setupProject(cwd, {
-      "views/bad.nml": "div\n  bad-indent", // 2-space indent = error
+      "views/bad.nml": "div\n    p\n   bad-indent", // 3 spaces in a 4-space file = error
     });
 
     const { runTest } = await import("../src/commands/test.js");
@@ -47,7 +47,7 @@ describe("nml test — NML lint phase", () => {
 
   it("exits 1 with file path printed to stderr on parse error", async () => {
     await setupProject(cwd, {
-      "views/broken.nml": "div\n  bad",
+      "views/broken.nml": "div\n    p\n   bad",
     });
 
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});

@@ -7,6 +7,7 @@
  */
 
 import { tokenize, NMLLexerError, type SourceLocation } from "./lexer.js";
+import { IndentTracker } from "./indent.js";
 /** Browser-compatible djb2 hash — replaces Node crypto for scope IDs. */
 function shortHash(str: string): string {
   let h = 5381;
@@ -46,6 +47,17 @@ export type StateMap = Record<string, unknown>;
 export interface BuildAstResult {
   ast: ASTNode[];
   state: StateMap;
+  /** Non-fatal diagnostics (e.g. raw HTML where NML syntax is expected). */
+  warnings: NMLDiagnostic[];
+}
+
+/** A non-fatal compile diagnostic. Errors are thrown as NMLParserError instead. */
+export interface NMLDiagnostic {
+  severity: "warning";
+  /** Stable machine-readable code, e.g. "raw-html". */
+  code: string;
+  message: string;
+  loc: SourceLocation;
 }
 
 export class NMLParserError extends Error {
@@ -60,8 +72,6 @@ export class NMLParserError extends Error {
 // ---------------------------------------------------------------------------
 // Constants mirrored from nml_parse.py
 // ---------------------------------------------------------------------------
-
-const INDENT_WIDTH = 4;
 
 const VOID_ELEMENTS = new Set([
   "area", "base", "br", "col", "embed", "hr", "img", "input",
@@ -443,6 +453,10 @@ export function buildAstWithState(
   const lines = source.split("\n");
   const root: ASTNode = makeNode("__root__", {}, "", [], { line: 0, column: 0 });
   const stack: Array<[ASTNode, number]> = [[root, -1]];
+  const warnings: NMLDiagnostic[] = [];
+  const indent = new IndentTracker(
+    (message, line) => new NMLParserError(message, { line, column: 0 })
+  );
 
   let lineIdx = 0;
 
@@ -459,24 +473,10 @@ export function buildAstWithState(
     // Skip comments
     if (stripped.trimStart().startsWith("//")) continue;
 
-    // Validate indentation
-    if (stripped.startsWith("\t")) {
-      throw new NMLParserError(
-        `Indentation error on line ${lineNum}: Please use 4 spaces for indentation, not tabs.`,
-        { line: lineNum, column: 0 }
-      );
-    }
-
-    const leadingSpaces = stripped.length - stripped.trimStart().length;
-    if (leadingSpaces % INDENT_WIDTH !== 0) {
-      throw new NMLParserError(
-        `Indentation error on line ${lineNum}: Non-standard indentation. Use 4 spaces per level.`,
-        { line: lineNum, column: 0 }
-      );
-    }
-
-    const level = leadingSpaces / INDENT_WIDTH;
+    // Measure indentation (the first indented line establishes the unit)
     const content = stripped.trimStart();
+    const leading = stripped.slice(0, stripped.length - content.length);
+    const { level, width: leadingSpaces } = indent.measure(leading, lineNum);
     const loc: SourceLocation = { line: lineNum, column: leadingSpaces };
 
     // Parse the line into an AST node
@@ -484,6 +484,11 @@ export function buildAstWithState(
 
     // Skip comment nodes
     if (newNode.element === "__comment__") continue;
+
+    // No false greens: raw HTML in element position warns; `{name}` in text errors
+    const rawHtml = detectRawHtml(content, loc);
+    if (rawHtml) warnings.push(rawHtml);
+    if (newNode.element !== "@state") assertNoSingleBrace(newNode.content, loc);
 
     // Validate indentation depth
     const currentLevel = stack[stack.length - 1][1];
@@ -517,7 +522,8 @@ export function buildAstWithState(
     // Handle multiline blocks (element ends with ':')
     if (isMultilineTrigger(content)) {
       newNode.multiline_trigger = true;
-      const blockStartSpaces = (level + 1) * INDENT_WIDTH;
+      // Code blocks keep their braces; everything else is template text.
+      const checkBraces = !["script", "style"].includes(newNode.element) && !newNode.element.startsWith("@");
 
       while (lineIdx < lines.length) {
         const mlRaw = lines[lineIdx];
@@ -530,19 +536,22 @@ export function buildAstWithState(
           continue;
         }
 
-        const mlSpaces = mlStripped.length - mlStripped.trimStart().length;
+        const mlLeading = mlStripped.slice(0, mlStripped.length - mlStripped.trimStart().length);
 
-        if (mlSpaces < blockStartSpaces) break;
-
-        if (mlSpaces % INDENT_WIDTH !== 0) {
-          throw new NMLParserError(
-            `Indentation error on line ${mlLine}: Non-standard indentation. Use 4 spaces per level.`,
-            { line: mlLine, column: 0 }
-          );
+        // The block's first content line may be the file's first indented line
+        if (indent.unit === null) {
+          if (mlLeading === "") break;
+          indent.measure(mlLeading, mlLine);
         }
+        const blockStartWidth = (level + 1) * indent.unit!.length;
 
-        const relativeIndent = " ".repeat(mlSpaces - blockStartSpaces);
-        newNode.multiline_content.push(relativeIndent + mlStripped.trimStart());
+        if (mlLeading.length < blockStartWidth) break;
+
+        indent.measure(mlLeading, mlLine);
+
+        const mlText = mlLeading.slice(blockStartWidth) + mlStripped.trimStart();
+        if (checkBraces) assertNoSingleBrace(mlText, { line: mlLine, column: mlLeading.length });
+        newNode.multiline_content.push(mlText);
         lineIdx++;
       }
 
@@ -563,7 +572,53 @@ export function buildAstWithState(
   const ast = postProcessConditionalsPass(root.children);
   // State actions pass: translate on:* handlers that reference declared state
   translateStateActions(ast, state);
-  return { ast, state };
+  return { ast, state, warnings };
+}
+
+// ---------------------------------------------------------------------------
+// Diagnostics: raw HTML warning + single-brace interpolation error
+// ---------------------------------------------------------------------------
+
+const RAW_HTML_LINE = /^<(?:\/?[A-Za-z][\w:-]*(?=[\s/>]|$)|!--|!doctype\b)/i;
+const SINGLE_BRACE = /(?<![\w{$\\])\{\s*([A-Za-z_]\w*(?:\.\w+)*)(?:\s*\|\s*\w+(?:\([^)]*\))?)?\s*\}(?!\})/;
+
+function clip(text: string, max = 40): string {
+  return text.length > max ? text.slice(0, max - 1) + "…" : text;
+}
+
+/**
+ * A line in element position that starts with an HTML tag (`<div>`, `</div>`,
+ * `<!DOCTYPE html>`, `<!-- -->`). Text lines (`| ...`) and multiline blocks
+ * are never passed here, so markup written deliberately as text is not flagged.
+ */
+function detectRawHtml(content: string, loc: SourceLocation): NMLDiagnostic | null {
+  if (!RAW_HTML_LINE.test(content)) return null;
+  const shown = clip(content);
+  let fix: string;
+  const tag = content.match(/^<(\/?)([A-Za-z][\w:-]*)/);
+  if (/^<!doctype/i.test(content)) fix = 'write "doctype.html" instead';
+  else if (content.startsWith("<!--")) fix = 'write an NML comment ("// ...") instead';
+  else if (tag && tag[1] === "/") fix = `NML has no closing tags — indentation closes the element; delete this line`;
+  else fix = `write the NML form: ${tag![2]}.attr("value") with children indented beneath it, or put literal markup in a "| ..." text line`;
+  return {
+    severity: "warning",
+    code: "raw-html",
+    message: `Line ${loc.line}: raw HTML "${shown}" where NML syntax is expected — ${fix}.`,
+    loc,
+  };
+}
+
+/** Throws if `text` contains a single-brace `{identifier}` (the correction is `{{identifier}}`). */
+function assertNoSingleBrace(text: string, loc: SourceLocation): void {
+  const m = SINGLE_BRACE.exec(text);
+  if (!m) return;
+  const token = m[0];
+  const fixed = `{${token}}`;
+  throw new NMLParserError(
+    `Single-brace interpolation "${token}" on line ${loc.line} is not interpolated — NML uses double braces: write ${fixed}. ` +
+      `(To print a literal "${token}", write &#123;${token.slice(1, -1)}&#125;.)`,
+    loc
+  );
 }
 
 // ---------------------------------------------------------------------------

@@ -23,6 +23,18 @@ Component system showcase:
 - Props and scoped CSS
 - Component nesting patterns
 
+### [stateless-partials/](./stateless-partials)
+A complete mini app with no `index.html` and no entry wiring:
+- Full-page view built from partials with `@include` (nested partials too)
+- `vite build` emits a working `dist/index.html` with zero JavaScript
+
+### [state-partials/](./state-partials)
+A complete `@state` mini app:
+- `mountNmlState({ render: view })` re-renders from partials embedded at build time
+- No `readFile` anywhere in the client bundle
+
+Both are built end to end by the test suite and CI (`node scripts/build-examples.mjs`), and ship inside the `@nml-lang/compiler-ts`, `@nml-lang/vite-plugin` (both) and `@nml-lang/state` (state-partials) tarballs under `examples/`.
+
 ## Running Examples
 
 Each example is a self-contained project:

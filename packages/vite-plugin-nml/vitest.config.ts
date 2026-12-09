@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   resolve: {
-    conditions: ["source", "bun", "import", "module", "default"],
+    conditions: ["source", "bun"],
   },
   test: {
     globals: true,

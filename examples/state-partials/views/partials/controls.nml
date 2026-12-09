@@ -1,0 +1,7 @@
+@state.count(0)
+div.class("controls")
+    button.on:click("count++") | +1
+    button.on:click("count--") | -1
+    button.on:click("count = count + 10") | +10
+    button.on:click("count = 0") | Reset
+    @include("step-note.nml")

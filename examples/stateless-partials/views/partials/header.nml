@@ -1,0 +1,5 @@
+header.class("site-header")
+    strong | NML example
+    nav
+        a.href("#about") | About
+        a.href("#contact") | Contact

@@ -1,0 +1,2 @@
+footer.class("site-footer").id("contact")
+    p | Built with NML. No JavaScript is shipped for this page.

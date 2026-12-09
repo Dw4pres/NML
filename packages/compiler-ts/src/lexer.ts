@@ -5,6 +5,8 @@
  * reporting and Vite overlay / MCP diagnostics.
  */
 
+import { IndentTracker } from "./indent.js";
+
 export interface SourceLocation {
   line: number;   // 1-based
   column: number; // 0-based
@@ -24,11 +26,9 @@ export interface Token {
   kind: TokenKind;
   value: string;
   loc: SourceLocation;
-  /** For INDENT tokens: indentation level (0-based, each level = 4 spaces) */
+  /** For INDENT tokens: indentation level (0-based, each level = one indent unit) */
   level?: number;
 }
-
-const INDENT_WIDTH = 4;
 
 /**
  * Tokenize NML source into a flat array of line-level tokens.
@@ -39,6 +39,7 @@ const INDENT_WIDTH = 4;
 export function tokenize(source: string): Token[] {
   const tokens: Token[] = [];
   const rawLines = source.split("\n");
+  const indent = new IndentTracker((message, line) => new NMLLexerError(message, { line, column: 0 }));
   let lineIdx = 0; // 0-based index into rawLines
 
   while (lineIdx < rawLines.length) {
@@ -61,24 +62,10 @@ export function tokenize(source: string): Token[] {
       continue;
     }
 
-    // Validate and measure indentation
-    const leadingSpaces = stripped.length - stripped.trimStart().length;
-
-    if (stripped.startsWith("\t")) {
-      throw new NMLLexerError(
-        `Indentation error on line ${currentLine}: Please use 4 spaces for indentation, not tabs.`,
-        { line: currentLine, column: 0 }
-      );
-    }
-    if (leadingSpaces % INDENT_WIDTH !== 0) {
-      throw new NMLLexerError(
-        `Indentation error on line ${currentLine}: Non-standard indentation. Use 4 spaces per level.`,
-        { line: currentLine, column: 0 }
-      );
-    }
-
-    const level = leadingSpaces / INDENT_WIDTH;
+    // Measure indentation (the first indented line establishes the unit)
     const content = stripped.trimStart();
+    const leading = stripped.slice(0, stripped.length - content.length);
+    const { level, width: leadingSpaces } = indent.measure(leading, currentLine);
 
     // Check if this line is a multiline trigger (ends with ':' outside quotes)
     const isMultilineTrigger = isLineMultilineTrigger(content);
@@ -100,9 +87,6 @@ export function tokenize(source: string): Token[] {
 
     // If multiline, consume subsequent indented lines
     if (isMultilineTrigger) {
-      const blockStartLevel = level + 1;
-      const blockStartCol = blockStartLevel * INDENT_WIDTH;
-
       while (lineIdx < rawLines.length) {
         const mlRaw = rawLines[lineIdx];
         const mlLine = lineIdx + 1;
@@ -115,24 +99,26 @@ export function tokenize(source: string): Token[] {
           continue;
         }
 
-        const mlSpaces = mlStripped.length - mlStripped.trimStart().length;
+        const mlLeading = mlStripped.slice(0, mlStripped.length - mlStripped.trimStart().length);
+
+        // The block's first content line may be the file's first indented line
+        if (indent.unit === null) {
+          if (mlLeading === "") break;
+          indent.measure(mlLeading, mlLine);
+        }
+        const blockStartWidth = (level + 1) * indent.unit!.length;
+        const mlSpaces = mlLeading.length;
 
         // Block ends when indentation returns to block level or less
-        if (mlSpaces < blockStartCol) {
+        if (mlSpaces < blockStartWidth) {
           break;
         }
 
         // Validate indentation within block
-        if (mlSpaces % INDENT_WIDTH !== 0) {
-          throw new NMLLexerError(
-            `Indentation error on line ${mlLine}: Non-standard indentation. Use 4 spaces per level.`,
-            { line: mlLine, column: 0 }
-          );
-        }
+        indent.measure(mlLeading, mlLine);
 
         // Relative indent (strip the block-start indentation)
-        const relativeIndent = " ".repeat(mlSpaces - blockStartCol);
-        const mlContent = relativeIndent + mlStripped.trimStart();
+        const mlContent = mlLeading.slice(blockStartWidth) + mlStripped.trimStart();
 
         tokens.push({
           kind: "MULTILINE_LINE",

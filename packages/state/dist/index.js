@@ -222,6 +222,23 @@ function evalArithmetic(rhs, state, action) {
     return value;
 }
 /**
+ * Read the SSR state payload (`<script type="application/json"
+ * data-nml-state>`) the compiler appends to pages that declare `@state`.
+ * Returns `{}` when absent or unparseable.
+ */
+export function readStatePayload(doc = document) {
+    const el = doc.querySelector("script[data-nml-state]");
+    if (!el || !el.textContent)
+        return {};
+    try {
+        const parsed = JSON.parse(el.textContent);
+        return parsed && typeof parsed === "object" ? parsed : {};
+    }
+    catch {
+        return {};
+    }
+}
+/**
  * One live mount per root element. A root may only have one live mount: if a
  * mount already exists for the root (e.g. Vite HMR re-imported the view
  * module, which auto-mounted again), the old one is destroyed first so its
@@ -231,8 +248,16 @@ function evalArithmetic(rhs, state, action) {
 const MOUNTED_ROOTS = new WeakMap();
 export function mountNmlState(options) {
     const root = options.root ?? document.body;
-    const render = options.render;
-    let state = { ...options.initial };
+    const source = options.render;
+    const render = typeof source === "function"
+        ? source
+        : source && typeof source.render === "function"
+            ? source.render.bind(source)
+            : null;
+    if (!render) {
+        throw new TypeError("mountNmlState: `render` must be a function or a compiled .nml module (an object with a render function).");
+    }
+    let state = { ...(options.initial ?? readStatePayload()) };
     let destroyed = false;
     const previousDestroy = MOUNTED_ROOTS.get(root);
     if (previousDestroy)

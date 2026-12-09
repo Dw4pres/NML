@@ -1,0 +1,3 @@
+header
+    h1 | NML @state with partials
+    p | The header and controls are partials; re-renders after each click use the includes embedded in the client module.
