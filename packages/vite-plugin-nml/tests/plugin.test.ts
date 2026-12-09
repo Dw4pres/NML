@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, writeFile, mkdir, rm } from "fs/promises";
+import { mkdtemp, writeFile, mkdir, rm, readFile } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
 
@@ -490,3 +490,152 @@ if (import.meta.hot) {
   import.meta.hot.accept();
 }
 `;
+
+// ---------------------------------------------------------------------------
+// @include resolution (dev render, build emit, emitted module)
+// ---------------------------------------------------------------------------
+
+describe("vite-plugin-nml @include", () => {
+  let tmpDir: string;
+
+  beforeEach(async () => {
+    tmpDir = await mkdtemp(join(tmpdir(), "nml-plugin-include-"));
+  });
+  afterEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true });
+  });
+
+  const variants = [
+    { name: "stateless", state: false },
+    { name: "stateful", state: true },
+  ];
+
+  async function writeFixture(state: boolean): Promise<string> {
+    const views = join(tmpDir, "views");
+    await mkdir(join(views, "partials", "deep"), { recursive: true });
+    await writeFile(join(views, "partials", "header.nml"), 'header\n    h1("Site Header")\n', "utf-8");
+    await writeFile(
+      join(views, "partials", "nav.nml"),
+      'nav\n    p("Nav Links")\n    @include("deep/logo.nml")\n',
+      "utf-8"
+    );
+    await writeFile(join(views, "partials", "deep", "logo.nml"), 'span("Deep Logo")\n', "utf-8");
+    await writeFile(join(views, "partials", "footer.nml"), 'footer\n    p("Site Footer")\n', "utf-8");
+    const index = [
+      ...(state ? ["@state.count(0)"] : []),
+      "div",
+      '    @include("partials/header.nml")',
+      '    @include("partials/nav.nml")',
+      '    @include("partials/footer.nml")',
+      "",
+    ].join("\n");
+    const indexPath = join(views, "index.nml");
+    await writeFile(indexPath, index, "utf-8");
+    return indexPath;
+  }
+
+  function expectIncluded(html: string) {
+    expect(html).toContain("Site Header");
+    expect(html).toContain("Nav Links");
+    expect(html).toContain("Deep Logo");
+    expect(html).toContain("Site Footer");
+  }
+
+  for (const { name, state } of variants) {
+    describe(name, () => {
+      it("build-mode emit (generateBundle) renders included content", async () => {
+        await writeFixture(state);
+        const plugin = nmlPlugin({ viewsDir: "views" }) as Plugin & {
+          configResolved?: (cfg: { root: string }) => void;
+        };
+        plugin.configResolved?.({ root: tmpDir });
+        const emitted: Array<{ fileName: string; source: string }> = [];
+        const ctx = {
+          emitFile(f: { fileName: string; source: string }) { emitted.push(f); },
+          error(msg: string): never { throw new Error(msg); },
+        };
+        await (plugin.generateBundle as Function).call(ctx, {}, {});
+        const index = emitted.find((e) => e.fileName === "index.html")!;
+        expect(index).toBeDefined();
+        expectIncluded(index.source);
+      });
+
+      it("dev render path (handleHotUpdate / renderWithState) renders included content", async () => {
+        const indexPath = await writeFixture(state);
+        const plugin = nmlPlugin() as Plugin & {
+          handleHotUpdate?: (ctx: { file: string; server: unknown }) => Promise<unknown[]>;
+        };
+        const sent: any[] = [];
+        const server = {
+          moduleGraph: { getModuleById: () => null, invalidateModule: () => {} },
+          ws: { send(m: unknown) { sent.push(m); } },
+        };
+        await plugin.handleHotUpdate!({ file: indexPath, server });
+        expect(sent).toHaveLength(1);
+        expect(sent[0].event).toBe("nml:update");
+        expectIncluded(sent[0].data.html);
+      });
+
+      it("emitted module, evaluated, renders included content", async () => {
+        const indexPath = await writeFixture(state);
+        const plugin = nmlPlugin();
+        const result = await callTransform(plugin as Plugin, await readFile(indexPath, "utf-8"), indexPath);
+        const modPath = join(__dirname, `.emitted-${name}-${process.pid}.mjs`);
+        await writeFile(modPath, result!.code, "utf-8");
+        try {
+          const mod = await import(/* @vite-ignore */ modPath);
+          expectIncluded(mod.html);
+          expectIncluded(await mod.render());
+        } finally {
+          await rm(modPath, { force: true });
+        }
+      });
+
+      it("a missing include fails the transform", async () => {
+        const indexPath = await writeFixture(state);
+        await writeFile(indexPath, 'div\n    @include("partials/nope.nml")\n', "utf-8");
+        await expect(
+          callTransform(nmlPlugin() as Plugin, await readFile(indexPath, "utf-8"), indexPath)
+        ).rejects.toThrow(/cannot read file "partials\/nope.nml"/);
+      });
+
+      it("a circular include errors cleanly (transform and dev render)", async () => {
+        const indexPath = await writeFixture(state);
+        const views = join(tmpDir, "views");
+        await writeFile(join(views, "a.nml"), 'div\n    @include("b.nml")\n', "utf-8");
+        await writeFile(join(views, "b.nml"), 'div\n    @include("a.nml")\n', "utf-8");
+        await expect(
+          callTransform(nmlPlugin() as Plugin, await readFile(join(views, "a.nml"), "utf-8"), join(views, "a.nml"))
+        ).rejects.toThrow(/Circular @include/);
+
+        const plugin = nmlPlugin() as Plugin & {
+          handleHotUpdate?: (ctx: { file: string; server: unknown }) => Promise<unknown[]>;
+        };
+        const sent: any[] = [];
+        const server = {
+          moduleGraph: { getModuleById: () => null, invalidateModule: () => {} },
+          ws: { send(m: unknown) { sent.push(m); } },
+        };
+        await plugin.handleHotUpdate!({ file: join(views, "a.nml"), server });
+        expect(sent[0].type).toBe("full-reload");
+        void indexPath;
+      });
+    });
+  }
+
+  it("a circular include fails the build emit", async () => {
+    const views = join(tmpDir, "views");
+    await mkdir(views, { recursive: true });
+    await writeFile(join(views, "a.nml"), 'div\n    @include("b.nml")\n', "utf-8");
+    await writeFile(join(views, "b.nml"), 'div\n    @include("a.nml")\n', "utf-8");
+    const plugin = nmlPlugin({ viewsDir: "views" }) as Plugin & {
+      configResolved?: (cfg: { root: string }) => void;
+    };
+    plugin.configResolved?.({ root: tmpDir });
+    const ctx = {
+      emitFile() {},
+      error(msg: string): never { throw new Error(msg); },
+    };
+    await expect((plugin.generateBundle as Function).call(ctx, {}, {})).rejects.toThrow(/Circular @include/);
+  });
+});

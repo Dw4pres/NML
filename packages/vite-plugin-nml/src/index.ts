@@ -17,9 +17,11 @@ import type { Plugin, ViteDevServer } from "vite";
 import { readFile } from "fs/promises";
 import { resolve, relative, join } from "path";
 import {
+  buildAst,
   buildAstWithState,
   generateHtml,
   NMLParserError,
+  type ASTNode,
 } from "@nml-lang/compiler-ts";
 
 export interface NmlPluginOptions {
@@ -35,15 +37,101 @@ export interface NmlPluginOptions {
 }
 
 // ---------------------------------------------------------------------------
+// @include support
+// ---------------------------------------------------------------------------
+
+// Mirrors the compiler renderer's own path rules so the keys embedded in the
+// emitted module are exactly the paths the renderer will ask readFile for.
+function resolveIncludePath(basePath: string, relativePath: string): string {
+  const base = basePath.replace(/\\/g, "/");
+  const i = base.lastIndexOf("/");
+  const dir = i === -1 ? "." : base.slice(0, i);
+  const segments: string[] = [];
+  for (const seg of `${dir}/${relativePath}`.replace(/\/+/g, "/").replace(/\\/g, "/").split("/")) {
+    if (seg === "..") segments.pop();
+    else if (seg !== ".") segments.push(seg);
+  }
+  return segments.join("/");
+}
+
+function collectIncludes(nodes: ASTNode[], out: ASTNode[] = []): ASTNode[] {
+  for (const n of nodes) {
+    if (n.element === "@include") out.push(n);
+    collectIncludes(n.children ?? [], out);
+    if (n.elseBranch) collectIncludes(n.elseBranch, out);
+    if (n.elseifBranch) collectIncludes(n.elseifBranch, out);
+  }
+  return out;
+}
+
+/**
+ * Walk the @include graph from an entry file and return the sources of every
+ * transitively included file, keyed by resolved path. Throws NMLParserError
+ * (the compiler's error type) for missing or circular includes.
+ */
+async function collectIncludedSources(
+  entryPath: string,
+  ast: ASTNode[]
+): Promise<Record<string, string>> {
+  const sources: Record<string, string> = {};
+
+  async function walk(basePath: string, nodes: ASTNode[], stack: string[]): Promise<void> {
+    for (const node of collectIncludes(nodes)) {
+      const rel = node.attributes["file"] as string;
+      const abs = resolveIncludePath(basePath, rel);
+      if (stack.includes(abs)) {
+        throw new NMLParserError(
+          `Circular @include detected: "${rel}" is already in the include stack`,
+          node.loc
+        );
+      }
+      let src = sources[abs];
+      if (src === undefined) {
+        try {
+          src = await readFile(abs, "utf-8");
+        } catch {
+          throw new NMLParserError(
+            `@include: cannot read file "${rel}" (resolved to "${abs}")`,
+            node.loc
+          );
+        }
+        sources[abs] = src;
+      }
+      await walk(abs, buildAst(src), [...stack, abs]);
+    }
+  }
+
+  await walk(entryPath, ast, [entryPath]);
+  return sources;
+}
+
+// ---------------------------------------------------------------------------
 // Module transform: .nml → ES module
 // ---------------------------------------------------------------------------
 
-function nmlToEsm(source: string, id: string, globalContext: Record<string, unknown>): string {
+async function nmlToEsm(source: string, id: string, globalContext: Record<string, unknown>): Promise<string> {
   // Validate by parsing (throws NMLParserError on bad input) and collect
   // the file's @state declarations. buildAstWithState runs the same
   // pipeline as buildAst, so validation behavior is unchanged.
   const { ast, state } = buildAstWithState(source);
   const hasState = Object.keys(state).length > 0;
+
+  // Browsers have no filesystem: embed every transitively @included source and
+  // serve them to the renderer through an in-memory readFile.
+  const includes = await collectIncludedSources(id, ast);
+  const hasIncludes = Object.keys(includes).length > 0;
+  const includeDecl = hasIncludes
+    ? `const _includes = ${JSON.stringify(includes)};
+const _renderOpts = {
+  basePath: ${JSON.stringify(id)},
+  readFile: async (p) => {
+    if (Object.prototype.hasOwnProperty.call(_includes, p)) return _includes[p];
+    throw new Error("@include: file not embedded: " + p);
+  },
+};
+`
+    : "";
+  const optsArg = hasIncludes ? ", _renderOpts" : "";
 
   // Emit an ES module that re-parses + renders at runtime.
   // This keeps the module hot-reloadable and context-dynamic.
@@ -62,10 +150,10 @@ import { buildAst, generateHtml } from "@nml-lang/compiler-ts";
 const _source = ${escaped};
 const _globalContext = ${ctxJson};
 const _hmrKey = ${hmrKey};
-
+${includeDecl}
 export async function render(context = {}) {
   const ast = buildAst(_source);
-  return generateHtml(ast, 0, { ..._globalContext, ...context });
+  return generateHtml(ast, 0, { ..._globalContext, ...context }${optsArg});
 }
 
 export const html = await render();
@@ -129,7 +217,7 @@ const _globalContext = ${ctxJson};
 const _hmrKey = ${hmrKey};
 const _initialState = ${stateJson};
 const _stateKeys = Object.keys(_initialState);
-
+${includeDecl}
 function _withStatePayload(html, merged) {
   var effective = {};
   for (var k = 0; k < _stateKeys.length; k++) {
@@ -151,7 +239,7 @@ function _withStatePayload(html, merged) {
 export async function render(context = {}) {
   const ast = buildAst(_source);
   const merged = { ..._initialState, ..._globalContext, ...context };
-  const html = await generateHtml(ast, 0, merged);
+  const html = await generateHtml(ast, 0, merged${optsArg});
   return _withStatePayload(html, merged);
 }
 
@@ -184,11 +272,15 @@ if (import.meta.hot) {
  */
 async function renderWithState(
   source: string,
-  context: Record<string, unknown>
+  context: Record<string, unknown>,
+  filePath: string
 ): Promise<string> {
   const { ast, state } = buildAstWithState(source);
   const merged = { ...state, ...context };
-  let html = await generateHtml(ast, 0, merged);
+  let html = await generateHtml(ast, 0, merged, {
+    basePath: filePath,
+    readFile: (p) => readFile(p, "utf-8"),
+  });
   if (Object.keys(state).length > 0) {
     const effective: Record<string, unknown> = {};
     for (const key of Object.keys(state)) {
@@ -229,7 +321,7 @@ export default function nmlPlugin(options: NmlPluginOptions = {}): Plugin {
 
       try {
         return {
-          code: nmlToEsm(code, id, globalContext),
+          code: await nmlToEsm(code, id, globalContext),
           map: null,
         };
       } catch (err) {
@@ -275,7 +367,7 @@ export default function nmlPlugin(options: NmlPluginOptions = {}): Plugin {
       // but state changed since page load is lost on a hot update.
       try {
         const src = await readFile(file, "utf-8");
-        const html = await renderWithState(src, globalContext);
+        const html = await renderWithState(src, globalContext, file);
         server.ws.send({
           type: "custom",
           event: "nml:update",
@@ -299,7 +391,7 @@ export default function nmlPlugin(options: NmlPluginOptions = {}): Plugin {
         if (!src) continue;
 
         try {
-          const html = await renderWithState(src, globalContext);
+          const html = await renderWithState(src, globalContext, filePath);
           const rel = relative(viewsPath, filePath).replace(/\.nml$/, ".html");
 
           this.emitFile({
